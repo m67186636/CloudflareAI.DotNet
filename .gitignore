@@ -10,6 +10,7 @@
 *.userosscache
 *.sln.docstates
 *.env
+.dotnet-home/
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
@@ -50,6 +51,7 @@ Generated\ Files/
 
 # MSTest test Results
 [Tt]est[Rr]esult*/
+TestResults/
 [Bb]uild[Ll]og.*
 *.trx
 

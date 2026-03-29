@@ -1,61 +1,98 @@
-﻿using CloudflareAI.Models;
-using CloudflareAI.Serivces;
-using Microsoft.Extensions.DependencyInjection;
+using CloudflareAI.Models;
+using CloudflareAI.Services;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-internal class MainHostedService (ILogger<MainHostedService> logger,IServiceProvider serviceProvider,IHostApplicationLifetime applicationLifetime ): BackgroundService
+internal sealed class MainHostedService : BackgroundService
 {
+    private readonly ILogger<MainHostedService> _logger;
+    private readonly IModelService _modelService;
+    private readonly IRunService _runService;
+    private readonly IHostApplicationLifetime _applicationLifetime;
+
+    public MainHostedService(
+        ILogger<MainHostedService> logger,
+        IModelService modelService,
+        IRunService runService,
+        IHostApplicationLifetime applicationLifetime)
+    {
+        _logger = logger;
+        _modelService = modelService;
+        _runService = runService;
+        _applicationLifetime = applicationLifetime;
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("MainHostedService is starting.");
-        var cloudflareModels=await serviceProvider.GetRequiredService<IModelService>().SearchAsync(new(),stoppingToken);
-        var a=cloudflareModels.OfType<CloudflareTextGenerationModel>().Where(x=>x.FunctionCalling).Where(x => x.ContextWindow > 100000).ToArray();
-        var model = a.First();
-
-
-        var textGenerationResults = serviceProvider.GetRequiredService<IRunService>().TextGenerationAsync(model.Name, new() { 
-            Stream=true,
-            Messages= [
-                new("system", "你是一个全能助手"), 
-                new("user", "简单表述一下你身份")
-                ] }, stoppingToken);
-
-        var t = string.Empty;
-        await foreach (var textGenerationResult in textGenerationResults)
+        try
         {
-            foreach (var choice in textGenerationResult.Choices ?? [])
+            _logger.LogInformation("Loading available Cloudflare text-generation models.");
+
+            var requestedModel = Environment.GetEnvironmentVariable("CLOUDFLARE_MODEL");
+            var models = await _modelService.SearchAsync(new ModelSearchRequest(), stoppingToken);
+
+            var selectedModel = models
+                .OfType<CloudflareTextGenerationModel>()
+                .Where(model => requestedModel is null || string.Equals(model.Name, requestedModel, StringComparison.OrdinalIgnoreCase))
+                .Where(model => model.FunctionCalling)
+                .FirstOrDefault();
+
+            if (selectedModel is null)
             {
-                if (choice.Delta.HasValue)
+                _logger.LogError("No matching text-generation model was found. Set CLOUDFLARE_MODEL to a valid model name.");
+                return;
+            }
+
+            _logger.LogInformation("Using model {ModelName}.", selectedModel.Name);
+
+            var request = new CloudflareTextGenerationRequest(
+                Messages:
+                [
+                    new CloudflareMessage("system", "你是一个全能助手"),
+                    new CloudflareMessage("user", "简单表述一下你身份")
+                ],
+                FrequencyPenalty: null,
+                Functions: null,
+                MaxTokens: null,
+                PresencePenalty: null,
+                Raw: null,
+                RepetitionPenalty: null,
+                ResponseFormat: null,
+                Seed: null,
+                Stream: true,
+                Temperature: null,
+                Tools: null,
+                TopK: null,
+                TopP: null);
+
+            await foreach (var result in _runService.TextGenerationAsync(selectedModel.Name, request, stoppingToken))
+            {
+                foreach (var choice in result.Choices ?? [])
                 {
-                    var reasoningContent = choice.Delta.Value.ReasoningContent;
-                    var content = choice.Delta.Value.Content;
-
-
-                    if (!string.IsNullOrWhiteSpace(content) && t.Equals(nameof(reasoningContent)))
+                    if (choice.Delta is { } delta)
                     {
-                        Console.WriteLine();
-                        Console.Write(t= nameof(content));
-                        Console.WriteLine(":");
-                        Console.WriteLine();
+                        var text = delta.ReasoningContent ?? delta.Content;
+                        if (!string.IsNullOrWhiteSpace(text))
+                        {
+                            Console.Write(text);
+                        }
                     }
-                    if (!string.IsNullOrWhiteSpace(reasoningContent) && t.Equals(nameof(content)))
+
+                    if (!string.IsNullOrWhiteSpace(choice.FinishReason) && result.Usage is { } usage)
                     {
                         Console.WriteLine();
-                        Console.Write(t = nameof(reasoningContent));
-                        Console.WriteLine(":");
-                        Console.WriteLine();
-                    }
-                    Console.Write(reasoningContent??content);
-                    if (!string.IsNullOrWhiteSpace(choice.FinishReason))
-                    {
-                        Console.WriteLine();
-                        Console.WriteLine($"usage\tprompt_tokens:{textGenerationResult.Usage.PromptTokens}\tcompletion_tokens:{textGenerationResult.Usage.CompletionTokens}\ttotal_tokens:{textGenerationResult.Usage.TotalTokens}");
+                        Console.WriteLine(
+                            $"usage\tprompt_tokens:{usage.PromptTokens}\tcompletion_tokens:{usage.CompletionTokens}\ttotal_tokens:{usage.TotalTokens}");
                     }
                 }
             }
         }
-
-        applicationLifetime.StopApplication();
+        catch (Exception e) {
+            Console.WriteLine(  );
+        }
+        finally
+        {
+            _applicationLifetime.StopApplication();
+        }
     }
 }

@@ -2,8 +2,10 @@
   <Folder Name="/解决方案项/">
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
+    <File Path="AGENTS.md" />
     <File Path="README.md" />
   </Folder>
   <Project Path="CloudflareAI.Demo/CloudflareAI.Demo.csproj" />
   <Project Path="CloudflareAI/CloudflareAI.csproj" />
+  <Project Path="CloudflareAI.Tests.csproj" />
 </Solution>
